@@ -5,6 +5,7 @@ from zipfile import ZipFile
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
+from scipy.signal import welch
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "raw"
 
@@ -104,7 +105,51 @@ def plot_ecg(measurements, subject, sound_id):
     fig.suptitle(f"{subject} - Sound {sound_id:02d}")
 
     plt.tight_layout()
-    plt.show()
+
+
+def plot_spectrum(measurements, subject, sound_id):
+
+    df = measurements[subject][sound_id]
+
+    time = df["Temps_s"].to_numpy()
+    raw_ecg = df["ECG_Brut_mV"].to_numpy()
+    filtered_ecg = df["ECG_Filtre_mV"].to_numpy()
+
+    fs = 1 / np.median(np.diff(time))
+
+    # Exclude initial transient
+    mask = (time >= 5) & (time < 60)
+
+    # Power spectral density
+    f_raw, psd_raw = welch(
+        raw_ecg[mask],
+        fs=fs,
+        nperseg=4000
+    )
+
+    f_filtered, psd_filtered = welch(
+        filtered_ecg[mask],
+        fs=fs,
+        nperseg=4000
+    )
+
+    fig, ax = plt.subplots(figsize=(12, 6))
+
+    ax.semilogy(f_raw, psd_raw, label="Raw ECG")
+    ax.semilogy(f_filtered, psd_filtered,
+                label="Filtered ECG")
+
+    ax.axvline(50, color="red",
+               linestyle="--", label="50 Hz")
+
+    ax.set_xlim(0, 250)
+    ax.set_xlabel("Frequency [Hz]")
+    ax.set_ylabel("Power spectral density [mV²/Hz]")
+    ax.set_title(f"{subject} - Sound {sound_id:02d}")
+    ax.legend()
+    ax.grid(True, alpha=0.3)
+
+    plt.tight_layout()
 
 
 if __name__ == "__main__":
@@ -117,3 +162,9 @@ if __name__ == "__main__":
         print(f"{subject}: {len(recordings)} recordings")
 
     plot_ecg(measurements, "S01", 1)
+    plot_spectrum(measurements, "S01", 1)
+
+    plt.show()
+
+
+
