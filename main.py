@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from scipy.signal import welch, butter, sosfiltfilt
+from scipy.signal import welch, butter, sosfiltfilt, find_peaks
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "raw"
 
@@ -194,6 +194,52 @@ def plot_filter_comparison(measurements, subject, sound_id):
     plt.tight_layout()
 
 
+def detect_r_peaks(ecg, fs):
+
+    peaks, _ = find_peaks(
+        ecg,
+        distance=int(0.35 * fs),
+        height=300,
+        prominence=800
+    )
+
+    return peaks
+
+
+def plot_r_peaks(measurements, subject, sound_id):
+
+    df = measurements[subject][sound_id]
+
+    time = df["Temps_s"].to_numpy()
+    ecg = df["ECG_Filtre_mV"].to_numpy()
+
+    fs = 1 / np.median(np.diff(time))
+
+    filtered_ecg = filter_ecg(ecg, fs)
+    peaks = detect_r_peaks(filtered_ecg, fs)
+
+    # Exclude the initial transient
+    peaks = peaks[(time[peaks] >= 3) & (time[peaks] < 60)]
+
+    plt.figure(figsize=(12, 6))
+
+    plt.plot(time, filtered_ecg, label="Filtered ECG")
+
+    plt.plot(time[peaks], filtered_ecg[peaks],
+             "ro", label="R-peaks")
+
+    plt.xlim(15, 20)
+    plt.xlabel("Time [s]")
+    plt.ylabel("ECG [mV]")
+    plt.title(f"{subject} - Sound {sound_id:02d} - R-peaks")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+    plt.tight_layout()
+
+    print(f"Detected R-peaks: {len(peaks)}")
+
+
+
 
 if __name__ == "__main__":
 
@@ -204,11 +250,14 @@ if __name__ == "__main__":
     for subject, recordings in measurements.items():
         print(f"{subject}: {len(recordings)} recordings")
 
-    plot_ecg(measurements, "S01", 1)
-    plot_spectrum(measurements, "S01", 1)
-    plot_filter_comparison(measurements, "S01", 1)
+    # plot_ecg(measurements, "S01", 1)
+    # plot_spectrum(measurements, "S01", 1)
+    # plot_filter_comparison(measurements, "S01", 1)
+
+    plot_r_peaks(measurements, "S01", 1)
 
     plt.show()
+
 
 
 
