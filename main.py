@@ -7,7 +7,8 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.signal import welch, butter, sosfiltfilt, find_peaks
 
-DATA_DIR = Path(__file__).resolve().parent / "data" / "raw"
+BASE_DIR = Path(__file__).resolve().parent
+DATA_DIR = BASE_DIR / "data" / "raw"
 
 SUBJECT_FILES = {
     "S01": "Elso_kor_David.zip",
@@ -15,12 +16,8 @@ SUBJECT_FILES = {
 }
 
 # Manual annotations from visual signal inspection
-artifacts = pd.read_csv(
-    Path(__file__).resolve().parent / "artifact_annotations.csv"
-)
-sounds = pd.read_csv(
-    Path(__file__).resolve().parent / "sound_metadata.csv"
-)
+artifacts = pd.read_csv(BASE_DIR / "artifact_annotations.csv")
+sounds = pd.read_csv(BASE_DIR / "sound_metadata.csv")
 
 def load_measurements():
 
@@ -64,7 +61,9 @@ def load_measurements():
                     f"{fs:.0f} Hz | "
                     f"{len(df)} samples"
                 )
-
+    for subject, recordings in measurements.items():
+        if len(recordings) != 10:
+            raise ValueError(f"{subject}: Expected 10 recordings")
     return measurements
 
 
@@ -98,11 +97,17 @@ def plot_ecg(measurements, subject, sound_id):
     axes[1, 1].set_title("Filtered ECG - zoom")
     axes[1, 1].set_xlim(15, 20)
 
+    duration = sounds.loc[
+        sounds["sound_id"] == sound_id, "duration_s"
+    ].iloc[0]
+
+    sound_end = 10 + duration
+
     # Measurement phases
     for ax in axes[:, 0]:
         ax.axvspan(0, 10, color="blue", alpha=0.08)
-        ax.axvspan(10, 40, color="orange", alpha=0.08)
-        ax.axvspan(40, 60, color="green", alpha=0.08)
+        ax.axvspan(10, sound_end, color="orange", alpha=0.08)
+        ax.axvspan(sound_end, 60, color="green", alpha=0.08)
 
     for ax in axes.flat:
         ax.set_xlabel("Time [s]")
@@ -333,7 +338,7 @@ def plot_quality_review(measurements, subject, sound_id):
 
     fig.suptitle(f"{subject} - Sound {sound_id:02d}")
     plt.tight_layout()
-    output_dir = Path("quality_review")
+    output_dir = BASE_DIR / "quality_review"
     output_dir.mkdir(exist_ok=True)
 
     fig.savefig(
@@ -384,7 +389,8 @@ def get_rr_intervals(measurements, subject, sound_id,
     return rr_start, rr_end, rr, valid
 
 
-def calculate_phase_results(measurements, exclude_artifacts=True):
+def calculate_phase_results(measurements, exclude_artifacts=True,
+                            equal_windows=False):
 
     results = []
 
@@ -406,6 +412,14 @@ def calculate_phase_results(measurements, exclude_artifacts=True):
                 "Stimulation": (10, sound_end),
                 "Recovery": (sound_end, 60)
             }
+
+            # Optional comparison using equal time windows
+            if equal_windows:
+                phases = {
+                    "Baseline": (3, 10),
+                    "Stimulation": (10, 17),
+                    "Recovery": (sound_end, sound_end + 7)
+                }
 
             for phase, (start, end) in phases.items():
 
@@ -463,23 +477,6 @@ if __name__ == "__main__":
     measurements = load_measurements()
 
 
-    """print("\nRR quality summary:")
-
-    for subject, recordings in measurements.items():
-        for sound_id in recordings:
-
-            rr_start, rr_end, rr, valid = get_rr_intervals(
-                measurements, subject, sound_id
-            )
-
-            print(
-                f"{subject} | Sound {sound_id:02d} | "
-                f"Total RR: {len(rr)} | "
-                f"Valid RR: {np.sum(valid)} | "
-                f"Excluded RR: {np.sum(~valid)}"
-            )"""
-
-
     # Calculate results with and without artifact exclusion
     results_clean = calculate_phase_results(
         measurements, exclude_artifacts=True
@@ -493,7 +490,7 @@ if __name__ == "__main__":
     print(results_clean.round(2).to_string(index=False))
 
     # Save results
-    results_dir = Path("results")
+    results_dir = BASE_DIR / "results"
     results_dir.mkdir(exist_ok=True)
 
     results_clean.to_csv(
@@ -502,6 +499,17 @@ if __name__ == "__main__":
 
     results_all.to_csv(
         results_dir / "phase_results_all.csv", index=False
+    )
+
+    results_equal = calculate_phase_results(
+        measurements,
+        exclude_artifacts=True,
+        equal_windows=True
+    )
+
+    results_equal.to_csv(
+        results_dir / "phase_results_equal_windows.csv",
+        index=False
     )
 
 
