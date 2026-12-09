@@ -194,16 +194,21 @@ def plot_filter_comparison(measurements, subject, sound_id):
     plt.tight_layout()
 
 
+
 def detect_r_peaks(ecg, fs):
+
+    # Calculate a signal-dependent threshold
+    threshold = np.percentile(np.abs(ecg), 95)
 
     peaks, _ = find_peaks(
         ecg,
-        distance=int(0.35 * fs),
-        height=300,
-        prominence=800
+        distance=round(0.45 * fs),
+        height=0,
+        prominence=threshold
     )
 
     return peaks
+
 
 
 def plot_r_peaks(measurements, subject, sound_id):
@@ -228,7 +233,8 @@ def plot_r_peaks(measurements, subject, sound_id):
     plt.plot(time[peaks], filtered_ecg[peaks],
              "ro", label="R-peaks")
 
-    plt.xlim(15, 20)
+    #plt.xlim(15, 20)
+    plt.xlim(45, 55) #ideiglenes
     plt.xlabel("Time [s]")
     plt.ylabel("ECG [mV]")
     plt.title(f"{subject} - Sound {sound_id:02d} - R-peaks")
@@ -238,6 +244,44 @@ def plot_r_peaks(measurements, subject, sound_id):
 
     print(f"Detected R-peaks: {len(peaks)}")
 
+
+def check_rr_intervals(measurements):
+
+    print("\nRR interval summary:")
+
+    for subject, recordings in measurements.items():
+        for sound_id, df in recordings.items():
+
+            time = df["Temps_s"].to_numpy()
+            ecg = df["ECG_Filtre_mV"].to_numpy()
+
+            fs = 1 / np.median(np.diff(time))
+
+            filtered_ecg = filter_ecg(ecg, fs)
+            peaks = detect_r_peaks(filtered_ecg, fs)
+
+            peaks = peaks[(time[peaks] >= 3) & (time[peaks] < 60)]
+
+            # RR intervals in milliseconds
+            rr = np.diff(time[peaks]) * 1000
+
+            if len(rr) == 0:
+                print(f"{subject} | Sound {sound_id:02d} | No RR intervals")
+                continue
+
+            mean_hr = 60000 / np.mean(rr)
+
+            # Flag suspicious RR intervals
+            suspicious = (rr < 400) | (rr > 1500)
+
+            print(
+                f"{subject} | Sound {sound_id:02d} | "
+                f"Peaks: {len(peaks)} | "
+                f"HR: {mean_hr:.1f} bpm | "
+                f"Min RR: {np.min(rr):.0f} ms | "
+                f"Max RR: {np.max(rr):.0f} ms | "
+                f"Suspicious RR: {np.sum(suspicious)}"
+            )
 
 
 
@@ -255,6 +299,9 @@ if __name__ == "__main__":
     # plot_filter_comparison(measurements, "S01", 1)
 
     plot_r_peaks(measurements, "S01", 1)
+    plot_r_peaks(measurements, "S02", 1)
+
+    check_rr_intervals(measurements)
 
     plt.show()
 
