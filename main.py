@@ -5,7 +5,7 @@ from zipfile import ZipFile
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from scipy.signal import welch
+from scipy.signal import welch, butter, sosfiltfilt
 
 DATA_DIR = Path(__file__).resolve().parent / "data" / "raw"
 
@@ -152,6 +152,49 @@ def plot_spectrum(measurements, subject, sound_id):
     plt.tight_layout()
 
 
+def filter_ecg(ecg, fs):
+
+    # Butterworth bandpass filter
+    sos = butter(4, [5, 30], btype="bandpass",
+                 fs=fs, output="sos")
+
+    filtered_ecg = sosfiltfilt(sos, ecg)
+
+    return filtered_ecg
+
+
+def plot_filter_comparison(measurements, subject, sound_id):
+
+    df = measurements[subject][sound_id]
+
+    time = df["Temps_s"].to_numpy()
+    ecg = df["ECG_Filtre_mV"].to_numpy()
+
+    fs = 1 / np.median(np.diff(time))
+
+    filtered_ecg = filter_ecg(ecg, fs)
+
+    # Select a 5-second segment
+    mask = (time >= 15) & (time < 20)
+
+    plt.figure(figsize=(12, 6))
+
+    plt.plot(time[mask], ecg[mask],
+             label="Original filtered ECG", alpha=0.6)
+
+    plt.plot(time[mask], filtered_ecg[mask],
+             label="Butterworth filtered ECG")
+
+    plt.xlabel("Time [s]")
+    plt.ylabel("ECG [mV]")
+    plt.title(f"{subject} - Sound {sound_id:02d}")
+    plt.legend()
+    plt.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+
+
+
 if __name__ == "__main__":
 
     measurements = load_measurements()
@@ -163,8 +206,10 @@ if __name__ == "__main__":
 
     plot_ecg(measurements, "S01", 1)
     plot_spectrum(measurements, "S01", 1)
+    plot_filter_comparison(measurements, "S01", 1)
 
     plt.show()
+
 
 
 
