@@ -14,6 +14,11 @@ SUBJECT_FILES = {
     "S02": "Masodik_kor_Tamia.zip"
 }
 
+# Manual annotations from visual signal inspection
+artifacts = pd.read_csv(
+    Path(__file__).resolve().parent / "artifact_annotations.csv"
+)
+
 
 def load_measurements():
 
@@ -211,7 +216,7 @@ def detect_r_peaks(ecg, fs):
 
 
 
-def plot_r_peaks(measurements, subject, sound_id):
+def plot_r_peaks(measurements, subject, sound_id, start=0, end=60):
 
     df = measurements[subject][sound_id]
 
@@ -233,8 +238,7 @@ def plot_r_peaks(measurements, subject, sound_id):
     plt.plot(time[peaks], filtered_ecg[peaks],
              "ro", label="R-peaks")
 
-    #plt.xlim(15, 20)
-    plt.xlim(45, 55) #ideiglenes
+    plt.xlim(start, end)
     plt.xlabel("Time [s]")
     plt.ylabel("ECG [mV]")
     plt.title(f"{subject} - Sound {sound_id:02d} - R-peaks")
@@ -271,8 +275,13 @@ def check_rr_intervals(measurements):
 
             mean_hr = 60000 / np.mean(rr)
 
-            # Flag suspicious RR intervals
+            # Compare RR intervals with the local median
+            local_median = pd.Series(rr).rolling(
+                7, center=True, min_periods=3
+            ).median().to_numpy()
+
             suspicious = (rr < 400) | (rr > 1500)
+            suspicious |= np.abs(rr - local_median) > 0.25 * local_median
 
             print(
                 f"{subject} | Sound {sound_id:02d} | "
@@ -282,6 +291,96 @@ def check_rr_intervals(measurements):
                 f"Max RR: {np.max(rr):.0f} ms | "
                 f"Suspicious RR: {np.sum(suspicious)}"
             )
+            for i in np.where(suspicious)[0]:
+                print(
+                    f"  Check: {time[peaks[i]]:.3f} - "
+                    f"{time[peaks[i + 1]]:.3f} s | "
+                    f"RR: {rr[i]:.0f} ms"
+                )
+
+
+def plot_quality_review(measurements, subject, sound_id):
+
+    df = measurements[subject][sound_id]
+
+    time = df["Temps_s"].to_numpy()
+    ecg = df["ECG_Filtre_mV"].to_numpy()
+
+    fs = 1 / np.median(np.diff(time))
+
+    filtered_ecg = filter_ecg(ecg, fs)
+    peaks = detect_r_peaks(filtered_ecg, fs)
+
+    peaks = peaks[(time[peaks] >= 3) & (time[peaks] < 60)]
+
+    fig, axes = plt.subplots(3, 2, figsize=(15, 9))
+
+    for i, ax in enumerate(axes.flat):
+
+        start = i * 10
+        end = start + 10
+
+        ax.plot(time, filtered_ecg)
+        ax.plot(time[peaks], filtered_ecg[peaks], "ro")
+
+        ax.set_xlim(start, end)
+        ax.set_title(f"{start}-{end} s")
+        ax.set_xlabel("Time [s]")
+        ax.set_ylabel("ECG amplitude")
+        ax.grid(True, alpha=0.3)
+
+    fig.suptitle(f"{subject} - Sound {sound_id:02d}")
+    plt.tight_layout()
+    output_dir = Path("quality_review")
+    output_dir.mkdir(exist_ok=True)
+
+    fig.savefig(
+        output_dir / f"{subject}_Sound_{sound_id:02d}.png",
+        dpi=150
+    )
+
+    plt.close(fig)
+
+
+
+
+def get_rr_intervals(measurements, subject, sound_id,
+                     exclude_artifacts=True):
+
+    df = measurements[subject][sound_id]
+
+    time = df["Temps_s"].to_numpy()
+    ecg = df["ECG_Filtre_mV"].to_numpy()
+
+    fs = 1 / np.median(np.diff(time))
+
+    filtered_ecg = filter_ecg(ecg, fs)
+    peaks = detect_r_peaks(filtered_ecg, fs)
+
+    peaks = peaks[(time[peaks] >= 3) & (time[peaks] < 60)]
+
+    rr_start = time[peaks[:-1]]
+    rr_end = time[peaks[1:]]
+
+    rr = (rr_end - rr_start) * 1000
+
+    valid = np.ones(len(rr), dtype=bool)
+
+    if exclude_artifacts:
+
+        segments = artifacts[
+            (artifacts["subject"] == subject) &
+            (artifacts["sound_id"] == sound_id)
+        ]
+
+        for segment in segments.itertuples(index=False):
+            valid &= ~(
+                (rr_start < segment.end_s) &
+                (rr_end > segment.start_s)
+            )
+
+    return rr_start, rr_end, rr, valid
+
 
 
 
@@ -289,21 +388,23 @@ if __name__ == "__main__":
 
     measurements = load_measurements()
 
-    print("\nMeasurement summary:")
+
+    print("\nRR quality summary:")
 
     for subject, recordings in measurements.items():
-        print(f"{subject}: {len(recordings)} recordings")
+        for sound_id in recordings:
 
-    # plot_ecg(measurements, "S01", 1)
-    # plot_spectrum(measurements, "S01", 1)
-    # plot_filter_comparison(measurements, "S01", 1)
+            rr_start, rr_end, rr, valid = get_rr_intervals(
+                measurements, subject, sound_id
+            )
 
-    plot_r_peaks(measurements, "S01", 1)
-    plot_r_peaks(measurements, "S02", 1)
+            print(
+                f"{subject} | Sound {sound_id:02d} | "
+                f"Total RR: {len(rr)} | "
+                f"Valid RR: {np.sum(valid)} | "
+                f"Excluded RR: {np.sum(~valid)}"
+            )
 
-    check_rr_intervals(measurements)
-
-    plt.show()
 
 
 

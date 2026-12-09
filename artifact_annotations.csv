@@ -1,0 +1,16 @@
+subject,sound_id,start_s,end_s,reason
+S01,10,20.5,21.2,Uncertain peak detection
+S02,2,31.5,32,Signal artifact
+S02,2,46.3,47,Signal artifact
+S02,3,53,55,Uncertain peak detection
+S02,4,48,55,Strong signal artifacts
+S02,6,14.5,16.5,Signal artifact
+S02,6,30.5,32.7,Signal artifact
+S02,6,35,36,Signal artifact
+S02,7,32,33.2,Uncertain peak detection
+S02,7,38.5,44.5,Strong signal artifacts
+S02,9,22,23,Signal artifact
+S02,9,41,42,Signal artifact
+S02,9,48.5,49.5,Signal artifact
+S02,9,51,54,Uncertain peak detection
+S02,10,3,8,Poor baseline signal quality
