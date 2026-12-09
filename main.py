@@ -425,9 +425,21 @@ def calculate_phase_results(measurements, exclude_artifacts=True):
                 if len(phase_rr) >= 5:
                     mean_rr = np.mean(phase_rr)
                     mean_hr = 60000 / mean_rr
+                    sdnn = np.std(phase_rr, ddof=1)
                 else:
                     mean_rr = np.nan
                     mean_hr = np.nan
+                    sdnn = np.nan
+
+                # Use only consecutive valid RR intervals
+                rr_diff = np.diff(rr)
+                valid_pairs = mask[:-1] & mask[1:]
+                phase_diff = rr_diff[valid_pairs]
+
+                if len(phase_diff) >= 4:
+                    rmssd = np.sqrt(np.mean(phase_diff ** 2))
+                else:
+                    rmssd = np.nan
 
                 results.append({
                     "Subject": subject,
@@ -436,7 +448,10 @@ def calculate_phase_results(measurements, exclude_artifacts=True):
                     "RR_count": len(phase_rr),
                     "Coverage_pct": coverage,
                     "Mean_RR_ms": mean_rr,
-                    "Mean_HR_bpm": mean_hr
+                    "Mean_HR_bpm": mean_hr,
+                    "SDNN_ms": sdnn,
+                    "RMSSD_ms": rmssd,
+                    "RR_pairs": len(phase_diff)
                 })
 
     return pd.DataFrame(results)
