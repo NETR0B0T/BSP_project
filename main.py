@@ -18,7 +18,9 @@ SUBJECT_FILES = {
 artifacts = pd.read_csv(
     Path(__file__).resolve().parent / "artifact_annotations.csv"
 )
-
+sounds = pd.read_csv(
+    Path(__file__).resolve().parent / "sound_metadata.csv"
+)
 
 def load_measurements():
 
@@ -382,6 +384,63 @@ def get_rr_intervals(measurements, subject, sound_id,
     return rr_start, rr_end, rr, valid
 
 
+def calculate_phase_results(measurements, exclude_artifacts=True):
+
+    results = []
+
+    for subject, recordings in measurements.items():
+        for sound_id in recordings:
+
+            rr_start, rr_end, rr, valid = get_rr_intervals(
+                measurements, subject, sound_id, exclude_artifacts
+            )
+
+            duration = sounds.loc[
+                sounds["sound_id"] == sound_id, "duration_s"
+            ].iloc[0]
+
+            sound_end = 10 + duration
+
+            phases = {
+                "Baseline": (3, 10),
+                "Stimulation": (10, sound_end),
+                "Recovery": (sound_end, 60)
+            }
+
+            for phase, (start, end) in phases.items():
+
+                # Select RR intervals within the current phase
+                mask = (
+                    (rr_start >= start) &
+                    (rr_end <= end) &
+                    valid
+                )
+
+                phase_rr = rr[mask]
+
+                coverage = 100 * np.sum(phase_rr) / (
+                    (end - start) * 1000
+                )
+
+                if len(phase_rr) >= 5:
+                    mean_rr = np.mean(phase_rr)
+                    mean_hr = 60000 / mean_rr
+                else:
+                    mean_rr = np.nan
+                    mean_hr = np.nan
+
+                results.append({
+                    "Subject": subject,
+                    "Sound": sound_id,
+                    "Phase": phase,
+                    "RR_count": len(phase_rr),
+                    "Coverage_pct": coverage,
+                    "Mean_RR_ms": mean_rr,
+                    "Mean_HR_bpm": mean_hr
+                })
+
+    return pd.DataFrame(results)
+
 
 
 if __name__ == "__main__":
@@ -389,7 +448,7 @@ if __name__ == "__main__":
     measurements = load_measurements()
 
 
-    print("\nRR quality summary:")
+    """print("\nRR quality summary:")
 
     for subject, recordings in measurements.items():
         for sound_id in recordings:
@@ -403,8 +462,32 @@ if __name__ == "__main__":
                 f"Total RR: {len(rr)} | "
                 f"Valid RR: {np.sum(valid)} | "
                 f"Excluded RR: {np.sum(~valid)}"
-            )
+            )"""
 
+
+    # Calculate results with and without artifact exclusion
+    results_clean = calculate_phase_results(
+        measurements, exclude_artifacts=True
+    )
+
+    results_all = calculate_phase_results(
+        measurements, exclude_artifacts=False
+    )
+
+    print("\nPhase results:")
+    print(results_clean.round(2).to_string(index=False))
+
+    # Save results
+    results_dir = Path("results")
+    results_dir.mkdir(exist_ok=True)
+
+    results_clean.to_csv(
+        results_dir / "phase_results_clean.csv", index=False
+    )
+
+    results_all.to_csv(
+        results_dir / "phase_results_all.csv", index=False
+    )
 
 
 
