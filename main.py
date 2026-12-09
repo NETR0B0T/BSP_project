@@ -471,6 +471,31 @@ def calculate_phase_results(measurements, exclude_artifacts=True,
     return pd.DataFrame(results)
 
 
+def calculate_changes(results):
+
+    # Reshape phase results
+    hr = results.pivot(
+        index=["Subject", "Sound"],
+        columns="Phase",
+        values="Mean_HR_bpm"
+    )
+
+    rmssd = results.pivot(
+        index=["Subject", "Sound"],
+        columns="Phase",
+        values="RMSSD_ms"
+    )
+
+    # Calculate changes relative to baseline
+    changes = pd.DataFrame({
+        "Delta_HR_stim": hr["Stimulation"] - hr["Baseline"],
+        "Delta_HR_rec": hr["Recovery"] - hr["Baseline"],
+        "Delta_RMSSD_stim": rmssd["Stimulation"] - rmssd["Baseline"],
+        "Delta_RMSSD_rec": rmssd["Recovery"] - rmssd["Baseline"]
+    })
+
+    return changes.reset_index()
+
 
 if __name__ == "__main__":
 
@@ -511,6 +536,43 @@ if __name__ == "__main__":
         results_dir / "phase_results_equal_windows.csv",
         index=False
     )
+
+
+    # Calculate changes for all analysis variants
+    changes_clean = calculate_changes(results_clean)
+    changes_all = calculate_changes(results_all)
+    changes_equal = calculate_changes(results_equal)
+
+    changes_clean.to_csv(
+        results_dir / "changes_clean.csv", index=False
+    )
+
+    changes_all.to_csv(
+        results_dir / "changes_all.csv", index=False
+    )
+
+    changes_equal.to_csv(
+        results_dir / "changes_equal_windows.csv", index=False
+    )
+
+    print("\nChanges relative to baseline:")
+    print(changes_clean.round(2).to_string(index=False))
+
+
+    # Descriptive statistics for each subject
+    summary = changes_clean.groupby("Subject")[
+        [
+            "Delta_HR_stim",
+            "Delta_HR_rec",
+            "Delta_RMSSD_stim",
+            "Delta_RMSSD_rec"
+        ]
+    ].agg(["count", "mean", "median"])
+
+    print("\nDescriptive statistics:")
+    print(summary.round(2).to_string())
+
+    summary.to_csv(results_dir / "descriptive_statistics.csv")
 
 
 
