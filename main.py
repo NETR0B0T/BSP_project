@@ -497,6 +497,96 @@ def calculate_changes(results):
     return changes.reset_index()
 
 
+def plot_sound_results(data, columns, ylabel, output_path,
+                       show_zero=False):
+
+    fig, axes = plt.subplots(
+        2, 1, figsize=(11, 7), sharex=True, sharey=True
+    )
+
+    width = 0.8 / len(columns)
+
+    labels = {
+        "Delta_HR_stim": "Stimulation",
+        "Delta_HR_rec": "Recovery",
+        "Delta_RMSSD_stim": "Stimulation",
+        "Delta_RMSSD_rec": "Recovery"
+    }
+
+    for ax, (subject, group) in zip(axes, data.groupby("Subject")):
+
+        x = group["Sound"].to_numpy()
+
+        for i, column in enumerate(columns):
+            offset = (i - (len(columns) - 1) / 2) * width
+
+            ax.bar(x + offset, group[column], width,
+                   label=labels.get(column, column))
+
+        if show_zero:
+            ax.axhline(0, color="black", linewidth=0.8)
+
+        ax.set_title(subject)
+        ax.set_ylabel(ylabel)
+        ax.set_axisbelow(True)
+        ax.grid(axis="y", alpha=0.3)
+
+    axes[-1].set_xlabel("Sound ID")
+    axes[-1].set_xticks(sorted(data["Sound"].unique()))
+
+    handles, legend_labels = axes[0].get_legend_handles_labels()
+
+    fig.legend(
+        handles, legend_labels,
+        loc="upper center",
+        ncol=len(columns)
+    )
+
+    fig.tight_layout(rect=(0, 0, 1, 0.94))
+    fig.savefig(output_path, dpi=300)
+    plt.close(fig)
+
+
+def plot_comparison(first, second, keys, metric,
+                    xlabel, ylabel, output_path):
+
+    # Match corresponding measurements
+    paired = first[keys + [metric]].merge(
+        second[keys + [metric]],
+        on=keys,
+        suffixes=("_x", "_y"),
+        validate="one_to_one"
+    ).dropna()
+
+    x_col = metric + "_x"
+    y_col = metric + "_y"
+
+    low = paired[[x_col, y_col]].min().min()
+    high = paired[[x_col, y_col]].max().max()
+
+    fig, ax = plt.subplots(figsize=(7, 7))
+
+    for subject, group in paired.groupby("Subject"):
+        ax.scatter(
+            group[x_col], group[y_col],
+            alpha=0.7,
+            label=f"{subject} (n={len(group)})"
+        )
+
+    # Reference line for identical results
+    ax.plot([low, high], [low, high], "k--", label="Identity")
+
+    ax.set_aspect("equal", adjustable="box")
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(ylabel)
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+
+    fig.tight_layout()
+    fig.savefig(output_path, dpi=300)
+    plt.close(fig)
+
+
 if __name__ == "__main__":
 
     measurements = load_measurements()
@@ -573,6 +663,62 @@ if __name__ == "__main__":
     print(summary.round(2).to_string())
 
     summary.to_csv(results_dir / "descriptive_statistics.csv")
+
+
+    # Heart rate in the three measurement phases
+    hr_by_sound = results_clean.pivot(
+        index=["Subject", "Sound"],
+        columns="Phase",
+        values="Mean_HR_bpm"
+    ).reset_index()
+
+    plot_sound_results(
+        hr_by_sound,
+        ["Baseline", "Stimulation", "Recovery"],
+        "Mean HR [bpm]",
+        results_dir / "01_heart_rate_response.png"
+    )
+
+    # Heart rate changes
+    plot_sound_results(
+        changes_clean,
+        ["Delta_HR_stim", "Delta_HR_rec"],
+        "HR change [bpm]",
+        results_dir / "02_heart_rate_changes.png",
+        show_zero=True
+    )
+
+    # RMSSD changes
+    plot_sound_results(
+        changes_clean,
+        ["Delta_RMSSD_stim", "Delta_RMSSD_rec"],
+        "RMSSD change [ms]",
+        results_dir / "03_rmssd_changes.png",
+        show_zero=True
+    )
+
+    # Sensitivity to artifact exclusion
+    plot_comparison(
+        results_all, results_clean,
+        ["Subject", "Sound", "Phase"],
+        "RMSSD_ms",
+        "RMSSD without exclusions [ms]",
+        "RMSSD with exclusions [ms]",
+        results_dir / "04_artifact_sensitivity.png"
+    )
+
+    # Sensitivity to analysis window selection
+    plot_comparison(
+        changes_clean, changes_equal,
+        ["Subject", "Sound"],
+        "Delta_RMSSD_stim",
+        "Full stimulation: RMSSD change [ms]",
+        "First 7 s: RMSSD change [ms]",
+        results_dir / "05_window_sensitivity.png"
+    )
+
+    print("\nResult plots saved.")
+
 
 
 
